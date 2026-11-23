@@ -1,6 +1,9 @@
 from missions import MissionBase
+from utils.files import FileUtils
 
 
 class Mission01(MissionBase):
     def run(self):
-        print("Mission 1")
+        lines = FileUtils.readLines("data/m1/test.txt")
+        for line in lines:
+            print(line)

@@ -4,7 +4,7 @@ from utils.files import FileUtils
 import re
 
 
-class Mission01(MissionBase):
+class Mission01Pt1(MissionBase):
     def run(self):
         lines = FileUtils.readLines("data/m1/input.txt")
 

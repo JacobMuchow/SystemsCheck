@@ -9,6 +9,9 @@ class Vec2D[T: (int, float)]:
     def __str__(self) -> str:
         return f"({self.x},{self.y})"
 
+    def __hash__(self) -> int:
+        return self.key().__hash__()
+
     def key(self) -> str:
         return f"({self.x},{self.y})"
 

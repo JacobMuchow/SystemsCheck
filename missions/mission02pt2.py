@@ -1,16 +1,17 @@
 from dataclasses import dataclass
+import heapq
 import math
 
 from missions import MissionBase
 from utils.data_classes import Vec2D
 from utils.files import FileUtils
+from utils.perf_timer import perf_timer
 
 
 @dataclass
 class QueueItem:
     pos: Vec2D
     path_cost: int
-    path: list[Vec2D]
 
 
 class Mission02Pt2(MissionBase):
@@ -22,22 +23,28 @@ class Mission02Pt2(MissionBase):
         start = Vec2D(x=0, y=0)
         goal = self.find_goal(grid)
         print(f"\nGoal: {goal}")
-        battery_costs = self.build_cost_map(grid)
 
-        visited: dict[str, int] = {}
-        queue: list[QueueItem] = [QueueItem(start, 0, [start])]
+        with perf_timer("Build cost map"):
+            battery_costs = self.build_cost_map(grid)
+
+        visited: set[Vec2D] = set()
+        queue: list[QueueItem] = [QueueItem(start, 0)]
         lowest_cost = math.inf
 
         while len(queue) > 0:
             item = queue.pop(0)
             pos = item.pos
             path_cost = item.path_cost
-            path = item.path
+
+            # Cost already exceeded lowest
+            if path_cost >= lowest_cost:
+                continue
 
             # Hit goal
-            if pos == goal and path_cost < lowest_cost:
+            if pos == goal:
                 lowest_cost = path_cost
-                continue
+                # When goal is hit, it's guaranteed to be the cheapest path.
+                break
 
             # Out of bounds
             if pos.x < 0 or pos.x >= len(grid[0]) or pos.y < 0 or pos.y >= len(grid):
@@ -48,16 +55,21 @@ class Mission02Pt2(MissionBase):
                 continue
 
             # Already visited on shorter path
-            if pos.key() in visited and visited[pos.key()] <= path_cost:
+            if pos in visited:
                 continue
 
             # Mark visited
-            visited[pos.key()] = path_cost
+            visited.add(pos)
 
             # Enqueue all 4 directions
             def enqueue(pos: Vec2D):
-                queue.append(QueueItem(pos=pos, path_cost=path_cost +
-                             battery_costs.get(pos.key(), 0), path=path + [pos]))
+                cost = path_cost + battery_costs.get(pos.key(), 0)
+                for i in range(0, len(queue)):
+                    if cost <= queue[i].path_cost:
+                        queue.insert(i, QueueItem(pos, cost))
+                        return
+
+                queue.append(QueueItem(pos, cost))
 
             enqueue(pos.right())
             enqueue(pos.below())

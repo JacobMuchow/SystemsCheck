@@ -40,7 +40,7 @@ class Mission03Pt1(MissionBase):
         # Compute neighbors within send radius for each station.
         with perf_timer("Find neighbors"):
             ids = ids_to_coords.keys()
-            neighbors: dict[str, list[str]] = {}
+            self.neighbors: dict[str, list[str]] = {}
 
             for l, r in combinations(ids, 2):
                 pos_l = ids_to_coords[l]
@@ -49,32 +49,30 @@ class Mission03Pt1(MissionBase):
 
                 # Add each as a neighbor of the other if within 5 spaces.
                 if dist <= 5:
-                    nbs_l = neighbors.get(l, [])
-                    nbs_r = neighbors.get(r, [])
+                    nbs_l = self.neighbors.get(l, [])
+                    nbs_r = self.neighbors.get(r, [])
                     nbs_l.append(r)
                     nbs_r.append(l)
-                    neighbors[l] = nbs_l
-                    neighbors[r] = nbs_r
+                    self.neighbors[l] = nbs_l
+                    self.neighbors[r] = nbs_r
 
         # Count distinct paths from start to dest.
-        with perf_timer("Path queue"):
-            queue: deque[QueueItem] = deque([QueueItem("S", set())])
-            unique_paths = 0
-
-            while len(queue) > 0:
-                item = queue.popleft()
-                relay_id = item.relay_id
-                visited = item.visited
-
-                if relay_id == "D":
-                    unique_paths += 1
-                    continue
-
-                visited.add(relay_id)
-
-                for nbr in neighbors[relay_id]:
-                    if nbr in visited:
-                        continue
-                    queue.append(QueueItem(nbr, set(visited)))
+        with perf_timer("DFS search"):
+            unique_paths = self.dfs_recursive("S", set())
 
         print(f"Unique paths: {unique_paths}")
+
+    def dfs_recursive(self, relay_id: str, visited: set[str]) -> int:
+        if relay_id == "D":
+            return 1
+
+        visited.add(relay_id)
+        path_count = 0
+
+        for nbr in self.neighbors[relay_id]:
+            if nbr in visited:
+                continue
+            path_count += self.dfs_recursive(nbr, visited)
+
+        visited.remove(relay_id)
+        return path_count

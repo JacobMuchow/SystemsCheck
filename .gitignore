@@ -1,1 +1,5 @@
+# Generated files
 __pycache__
+
+# Don't store puzzle inputs in repo (TOS)
+input*.txt

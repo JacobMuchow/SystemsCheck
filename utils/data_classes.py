@@ -39,3 +39,18 @@ class Vec3D[T: (int, float)]:
 
     def key(self) -> str:
         return f"({self.x},{self.y},{self.z})"
+
+
+@dataclass
+class Rect:
+    p1: Vec2D
+    p2: Vec2D
+
+    def key(self) -> str:
+        return f"{self.p1}-{self.p2}"
+
+    def __str__(self):
+        return self.key()
+
+    def __hash__(self):
+        return self.key()

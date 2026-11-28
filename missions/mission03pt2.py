@@ -24,7 +24,7 @@ class Neighbor:
 
 class Mission03Pt2(MissionBase):
     def run(self):
-        lines = FileUtils.readLines("data/m3/test2.txt")
+        lines = FileUtils.readLines("data/m3/input.txt")
         for line in lines:
             print(line)
 
@@ -78,10 +78,18 @@ class Mission03Pt2(MissionBase):
         print("\n###### t = 0 ######")
         self.printChunkState()
 
-        for t in range(1, 9):
-            self.tick(t)
-            print(f"\n###### t = {t} ######")
-            self.printChunkState()
+        t = 1
+        while True:
+            chunks_moved = self.tick()
+            if not chunks_moved:
+                break
+            t += 1
+
+        received_chunks = list(self.ids_to_chunks["D"])
+        print(f"Received chunks: {received_chunks}")
+        last_5 = list(map(lambda x: int(x), received_chunks[-5:]))
+        checksum = len(received_chunks) * sum(last_5)
+        print(f"Checksum: {checksum}")
 
     def addNeighbor(self, relay_id: str, new_nbr: Neighbor) -> list[Neighbor]:
         def sorted_insert(nbrs: list[Neighbor], new_nbr: Neighbor) -> list[Neighbor]:
@@ -98,30 +106,39 @@ class Mission03Pt2(MissionBase):
         nbrs = self.neighbors.get(relay_id, [])
         self.neighbors[relay_id] = sorted_insert(nbrs, new_nbr)
 
-    def tick(self, t: int):
+    def tick(self) -> bool:
         s = 0
         while s < len(self.sorted_ids):
-            sender = self.chooseSender(t=t, start=s)
+            sender = self.chooseSender(start=s)
             chunks = self.ids_to_chunks[sender]
             chunks_moved: list[str] = []
 
-            debugLog(t, f"Chosen sender: {sender}, chunks: {chunks}")
-            debugLog(t, f"[t{t}] Sender: {sender}, Chunks: {chunks}")
+            # Sort neighbors by dist, then queue length at start of tick, finally ID.
+            nbrs = sorted(self.neighbors[sender], key=lambda nbr: (
+                nbr.dist,
+                len(self.ids_to_chunks[nbr.id]),
+                math.inf if nbr.id == "D" else int(nbr.id)
+            ))
+
+            # Go in a round robin through nodes, picking a dest for each
+            # chunk one at a time. Skip chunks with no viable dest.
+            # The first node to check for this particular chunk. e.g. if i=2 was chosen last time, start at i=3 for next chunk.
+            node_s = 0
 
             for chunk in chunks:
-                dest = self.chooseDest(t, sender, chunk)
-                debugLog(t, f"Chunk {chunk} -> {dest}")
-                if dest is None:
-                    continue
+                dest_idx = self.chooseDest(chunk, nbrs, node_s)
+                dest_found = not dest_idx is None
+                if dest_found:
+                    dest = nbrs[dest_idx].id
 
-                # Dists from 2 | 1: 4, 3: 4, S: 5, 5: 5
-                # Seen: S: all, 1: 9,5,4,8,6
+                    self.ids_to_chunks[dest].append(chunk)
+                    self.chunks_seen_by_relay[dest].append(chunk)
+                    chunks_moved.append(chunk)
 
-                # Logic: 10 -> 1, 3 -> 3,
-
-                self.ids_to_chunks[dest].append(chunk)
-                self.chunks_seen_by_relay[dest].append(chunk)
-                chunks_moved.append(chunk)
+                # Move forward 1 step for next rotation. Cycle back to 0 as needed.
+                node_s = dest_idx + 1 if dest_found else node_s + 1
+                if node_s >= len(nbrs):
+                    node_s = 0
 
             for chunk in chunks_moved:
                 self.ids_to_chunks[sender].remove(chunk)
@@ -130,87 +147,44 @@ class Mission03Pt2(MissionBase):
             if len(chunks_moved) > 0:
                 break
 
-            print()
             s += 1
 
-    def chooseSender(self, t: int, start: int = 0) -> str:
-        debugLog(t, f"Choosing sender (start={start})")
+        return len(chunks_moved) > 0
+
+    def chooseSender(self, start: int = 0) -> str:
         for i in range(start, len(self.sorted_ids)):
             id = self.sorted_ids[i]
             chunks = self.ids_to_chunks[id]
-            debugLog(t, f"#{id}: {chunks}")
             if len(chunks) > 0:
                 return id
         raise RuntimeError("No chunks in any relays")
 
-    def chooseDest(self, t: int, sender: str, chunk: str) -> str | None:
-        # New solution:
-        # For each chunk (resolution = this function)...
-        # Sort neighbors by 1) dist 2) queue len 3) ID
+    def chooseDest(self, chunk: str, nbrs: list[Neighbor], start_idx: int) -> int | None:
+        i = start_idx
+        seen_start = False
 
-        debugLog(t, f"\nChoosing dest for chunk: {chunk}")
-        debugLog(t, f"Chunks seen: {self.chunks_seen_by_relay}")
+        while True:
+            # Once start idx is seen twice, break. This is the case where
+            # no good destinations are found.
+            if i == start_idx:
+                if seen_start:
+                    break
+                else:
+                    seen_start = True
 
-        nbrs = sorted(self.neighbors[sender], key=lambda nbr: (
-            nbr.dist,
-            len(self.ids_to_chunks[nbr.id]),
-            nbr.id
-        ))
+            # The nbrs are all pre-sorted, meaning as long as the relay hasn't
+            # seen this chunk then it is chosen at the dest.
+            if not chunk in self.chunks_seen_by_relay[nbrs[i].id]:
+                return i
 
-        debugLog(t, f"Sorted neighbors: {nbrs}")
+            # Step forward. Rewind to 0 when needed.
+            i += 1
+            if i >= len(nbrs):
+                i = 0
 
-        for nbr in nbrs:
-            if chunk in self.chunks_seen_by_relay[nbr.id]:
-                continue
-            return nbr.id
         return None
-
-        # # Only consider nodes that have not seen the chunk
-        # nbrs = self.neighbors[sender]
-        # debugLog(t, f"Nbrs: {nbrs}")
-        # nbrs = [nbr for nbr in nbrs if not chunk in self.chunks_seen_by_relay[nbr.id]]
-        # if len(nbrs) <= 0:
-        #     debugLog(t, f"Chunk seen by all neighbors")
-        #     return None
-
-        # # Neighbors have been pre-sorted by distance asc.
-        # # We should use the nearest neighbor (if only 1 definitvely).
-        # dist = nbrs[0].dist
-        # nearest_nbrs = [nbr for nbr in nbrs if nbr.dist == dist]
-        # if len(nearest_nbrs) <= 0:
-        #     raise RuntimeError(
-        #         "Logical error... at least one neighbor should have been left")
-        # if len(nearest_nbrs) == 1:
-        #     debugLog(t, "a")
-        #     return nbrs[0].id
-
-        # # In the case where there are > 1 of equal distance, we refer to smallest queue.
-        # least_chunks = math.inf
-        # for nbr in nbrs:
-        #     least_chunks = min(least_chunks, len(self.ids_to_chunks[nbr.id]))
-        # debugLog(t, f"Least chunks: {least_chunks}")
-        # nbrs = [nbr for nbr in nbrs if len(
-        #     self.ids_to_chunks[nbr.id]) == least_chunks]
-        # debugLog(t, f"Nbrs with least: {nbrs}")
-        # if len(nbrs) <= 0:
-        #     debugLog(t, "b")
-        #     return None
-        # if len(nbrs) == 1:
-        #     debugLog(t, "c")
-        #     return nbrs[0].id
-
-        # # If those are equal, we use the lowest ID.
-        # lowest_id = min(
-        #     nbrs, key=lambda nbr: math.inf if nbr.id == "D" else int(nbr.id))
-        # debugLog(t, "d")
-        # return lowest_id.id
 
     def printChunkState(self):
         for key in self.sorted_ids:
             print(f"{key}: {self.ids_to_chunks[key]}")
         print()
-
-
-def debugLog(t: int, log: str):
-    if t == 3:
-        print(log)

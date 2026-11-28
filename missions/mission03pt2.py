@@ -144,48 +144,66 @@ class Mission03Pt2(MissionBase):
         raise RuntimeError("No chunks in any relays")
 
     def chooseDest(self, t: int, sender: str, chunk: str) -> str | None:
+        # New solution:
+        # For each chunk (resolution = this function)...
+        # Sort neighbors by 1) dist 2) queue len 3) ID
+
         debugLog(t, f"\nChoosing dest for chunk: {chunk}")
         debugLog(t, f"Chunks seen: {self.chunks_seen_by_relay}")
 
-        # Only consider nodes that have not seen the chunk
-        nbrs = self.neighbors[sender]
-        debugLog(t, f"Nbrs: {nbrs}")
-        nbrs = [nbr for nbr in nbrs if not chunk in self.chunks_seen_by_relay[nbr.id]]
-        if len(nbrs) <= 0:
-            debugLog(t, f"Chunk seen by all neighbors")
-            return None
+        nbrs = sorted(self.neighbors[sender], key=lambda nbr: (
+            nbr.dist,
+            len(self.ids_to_chunks[nbr.id]),
+            nbr.id
+        ))
 
-        # Neighbors have been pre-sorted by distance asc.
-        # We should use the nearest neighbor (if only 1 definitvely).
-        dist = nbrs[0].dist
-        nearest_nbrs = [nbr for nbr in nbrs if nbr.dist == dist]
-        if len(nearest_nbrs) <= 0:
-            raise RuntimeError(
-                "Logical error... at least one neighbor should have been left")
-        if len(nearest_nbrs) == 1:
-            debugLog(t, "a")
-            return nbrs[0].id
+        debugLog(t, f"Sorted neighbors: {nbrs}")
 
-        # In the case where there are > 1 of equal distance, we refer to smallest queue.
-        least_chunks = math.inf
         for nbr in nbrs:
-            least_chunks = min(least_chunks, len(self.ids_to_chunks[nbr.id]))
-        debugLog(t, f"Least chunks: {least_chunks}")
-        nbrs = [nbr for nbr in nbrs if len(
-            self.ids_to_chunks[nbr.id]) == least_chunks]
-        debugLog(t, f"Nbrs with least: {nbrs}")
-        if len(nbrs) <= 0:
-            debugLog(t, "b")
-            return None
-        if len(nbrs) == 1:
-            debugLog(t, "c")
-            return nbrs[0].id
+            if chunk in self.chunks_seen_by_relay[nbr.id]:
+                continue
+            return nbr.id
+        return None
 
-        # If those are equal, we use the lowest ID.
-        lowest_id = min(
-            nbrs, key=lambda nbr: math.inf if nbr.id == "D" else int(nbr.id))
-        debugLog(t, "d")
-        return lowest_id.id
+        # # Only consider nodes that have not seen the chunk
+        # nbrs = self.neighbors[sender]
+        # debugLog(t, f"Nbrs: {nbrs}")
+        # nbrs = [nbr for nbr in nbrs if not chunk in self.chunks_seen_by_relay[nbr.id]]
+        # if len(nbrs) <= 0:
+        #     debugLog(t, f"Chunk seen by all neighbors")
+        #     return None
+
+        # # Neighbors have been pre-sorted by distance asc.
+        # # We should use the nearest neighbor (if only 1 definitvely).
+        # dist = nbrs[0].dist
+        # nearest_nbrs = [nbr for nbr in nbrs if nbr.dist == dist]
+        # if len(nearest_nbrs) <= 0:
+        #     raise RuntimeError(
+        #         "Logical error... at least one neighbor should have been left")
+        # if len(nearest_nbrs) == 1:
+        #     debugLog(t, "a")
+        #     return nbrs[0].id
+
+        # # In the case where there are > 1 of equal distance, we refer to smallest queue.
+        # least_chunks = math.inf
+        # for nbr in nbrs:
+        #     least_chunks = min(least_chunks, len(self.ids_to_chunks[nbr.id]))
+        # debugLog(t, f"Least chunks: {least_chunks}")
+        # nbrs = [nbr for nbr in nbrs if len(
+        #     self.ids_to_chunks[nbr.id]) == least_chunks]
+        # debugLog(t, f"Nbrs with least: {nbrs}")
+        # if len(nbrs) <= 0:
+        #     debugLog(t, "b")
+        #     return None
+        # if len(nbrs) == 1:
+        #     debugLog(t, "c")
+        #     return nbrs[0].id
+
+        # # If those are equal, we use the lowest ID.
+        # lowest_id = min(
+        #     nbrs, key=lambda nbr: math.inf if nbr.id == "D" else int(nbr.id))
+        # debugLog(t, "d")
+        # return lowest_id.id
 
     def printChunkState(self):
         for key in self.sorted_ids:

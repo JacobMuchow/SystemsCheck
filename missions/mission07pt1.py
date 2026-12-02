@@ -1,7 +1,6 @@
 import math
 
 from missions import MissionBase
-from utils.data_classes import Vec2D
 from utils.files import FileUtils
 
 

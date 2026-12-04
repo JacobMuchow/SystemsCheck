@@ -21,11 +21,38 @@ class Vec2D[T: (int, float)]:
     def below(self) -> "Vec2D":
         return Vec2D(self.x, self.y+1)
 
+    def up(self) -> "Vec2D":
+        return Vec2D(self.x, self.y-1)
+
+    def down(self) -> "Vec2D":
+        return Vec2D(self.x, self.y+1)
+
     def right(self) -> "Vec2D":
         return Vec2D(self.x+1, self.y)
 
     def left(self) -> "Vec2D":
         return Vec2D(self.x-1, self.y)
+
+    def upLeft(self) -> "Vec2D":
+        return Vec2D(self.x-1, self.y-1)
+
+    def upRight(self) -> "Vec2D":
+        return Vec2D(self.x+1, self.y-1)
+
+    def downLeft(self) -> "Vec2D":
+        return Vec2D(self.x-1, self.y+1)
+
+    def downRight(self) -> "Vec2D":
+        return Vec2D(self.x+1, self.y+1)
+
+    def dist(self, other: "Vec2D") -> int:
+        return abs(self.x - other.x) + abs(self.y - other.y)
+
+    def delta(self, other: "Vec2D") -> "Vec2D":
+        return Vec2D(
+            x=other.x-self.x,
+            y=other.y-self.y
+        )
 
 
 @dataclass

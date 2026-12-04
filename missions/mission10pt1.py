@@ -27,6 +27,9 @@ class Tool:
     id: int
     pos: Vec2D
 
+    def __hash__(self):
+        return self.id
+
 GRID_W = 5
 GRID_H = 5
 STAGING_POS = Vec2D(0, 0)
@@ -36,7 +39,7 @@ class Mission10Pt1(MissionBase):
     tools: dict[int, Tool]
 
     def run(self):
-        lines = FileUtils.readLines("data/m10/test.txt")
+        lines = FileUtils.readLines("data/m10/input.txt")
 
         jobs = self.parseJobs(lines)
         self.machines = self.loadMachines()
@@ -44,10 +47,7 @@ class Mission10Pt1(MissionBase):
 
         total_duration = 0
         for job in jobs:
-            dur = self.processJob(job)
-            print(f"J{job.id} dur: {dur}")
-
-            total_duration += dur
+            total_duration += self.processJob(job)
 
         print(f"Total duration: {total_duration}")
 
@@ -103,30 +103,49 @@ class Mission10Pt1(MissionBase):
         """Process all ops for job, returning total duration."""
         part_pos = STAGING_POS
         duration = 0
+        # Map tools to scheduled return times.
+        tool_return_times: dict[Tool, int] = {}
 
         for op in job.ops:
             machine = self.machines[op.machine]
 
-            # 1. move tool + part to machine
-            # (they move concurrenly, so time taken is max dist)    
+            # 1. Check if tool was scheduled for return and if we need to wait for it.   
             tool = self.getTool(op.tool)
 
+            if tool in tool_return_times:
+                return_time = tool_return_times[tool]
+                # Await tool return
+                if return_time > duration:
+                    duration = return_time
+
+            # in any case, tool should be at staging. I don't have a mechanism
+            # that moves it back at the right moment currently.
+            tool.pos = STAGING_POS
+
+            # 2. move tool + part to machine
+            # (they move concurrenly, so time taken is max dist) 
             tool_time = tool.pos.dist(machine.pos)
             part_time = part_pos.dist(machine.pos)
             ready_time = max(tool_time, part_time)
             duration += ready_time
-            print(f"\nt={duration}, ready_time={ready_time}, tool_time={tool_time}, part_time={part_time}")
 
             tool.pos = machine.pos
             part_pos = machine.pos
 
-            # 2. Perform op
+            # 3. Perform op
             duration += op.dur
-            print(f"t={duration} after op")
 
-            # 3. Return tool to origin
-            duration += tool.pos.dist(STAGING_POS)
+            # 4. Set a time that tool would be returned. On following
+            # iterations we may need to await one.
+            tool_return_times[tool] = duration + tool.pos.dist(STAGING_POS)
+
+        # Return part to staging.
+        duration += part_pos.dist(STAGING_POS)
+        part_pos = STAGING_POS
+
+        # Also return all tools in parallel.
+        for tool, return_time in tool_return_times.items():
+            duration = max(duration, return_time)
             tool.pos = STAGING_POS
-            print(f"t={duration} tool returned.")
 
         return duration

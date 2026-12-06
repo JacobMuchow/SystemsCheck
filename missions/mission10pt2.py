@@ -67,9 +67,6 @@ class ProcessOpAction(Action):
 class EndOpAction(Action):
     op: Operation
 @dataclass
-class MachineFreeAction(Action):
-    machine: Machine
-@dataclass
 class ToolMoveAction(Action):
     tool: Tool
     pos: Vec2D
@@ -80,22 +77,24 @@ class PartMoveAction(Action):
     pos: Vec2D
 
 def actionRank(action: Action):
-    if isinstance(action, MachineFreeAction):
-        return 1
     if isinstance(action, PartMoveAction):
-        return 2
+        return 1
     if isinstance(action, ToolMoveAction):
-        return 3
+        return 2
     if isinstance(action, EndOpAction):
-        return 4
+        return 3
     if isinstance(action, PrepareOpAction):
-        return 5
+        return 4
     if isinstance(action, ProcessOpAction):
-        return 6
+        return 5
     raise ValueError(f"Unknown action type: {action.__class__.__name__}")
+
+DEBUG = False
+def debugLog(out: str):
+    if DEBUG:
+        print(out)
     
         
-
 GRID_W = 5
 GRID_H = 5
 STAGING_POS = Vec2D(0, 0)
@@ -115,7 +114,6 @@ class Mission10Pt2(MissionBase):
 
         total_duration = self.processAllJobs(jobs)
 
-        # Tried 16146 -> failed.
         print(f"Total duration: {total_duration}")
 
     def parseJobs(self, lines: list[str]) -> list[Job]:
@@ -176,7 +174,6 @@ class Mission10Pt2(MissionBase):
         queue: list[tuple[int, int, int, int, Action]] = []
         tiebreak = count()
         t = 0
-        i = 0
 
         def enqueue(sch_t: int, action: Action):
             heapq.heappush(queue, (sch_t, actionRank(action), action.job.id, next(tiebreak), action))
@@ -201,13 +198,6 @@ class Mission10Pt2(MissionBase):
             elif isinstance(action, PartMoveAction):
                 self.handlePartMoveAction(t, action)
 
-            i += 1
-
-        print("\n\nRemaning queue:")
-        while queue:
-            t, _, _, _, action = heapq.heappop(queue)
-            print(f"t={t}, action={action}")
-
         return t
 
     def handlePrepareOpAction(self, t: int, action: PrepareOpAction, enqueue):
@@ -217,11 +207,11 @@ class Mission10Pt2(MissionBase):
         tool = self.getTool(op.tool)
         part = self.parts[op.job.id]
         claim_key = f"{op.job.id}.{op.id}"
-        print(f"\nt={t}: prepare op. op={claim_key}")
+        debugLog(f"\nt={t}: prepare op. op={claim_key}")
 
         deps_free, t_retry = self.areOpDepsFree(op)
         if not deps_free:
-            print(f"Deps not free, retrying at t={t_retry}")
+            debugLog(f"Deps not free, retrying at t={t_retry}")
             enqueue(t_retry, action)
             return
 
@@ -236,16 +226,16 @@ class Mission10Pt2(MissionBase):
             t_part_ready = t + part.pos.dist(machine.pos)
             part.status = MOVING
             enqueue(t_part_ready, PartMoveAction(job, part, machine.pos))
-            print(f"Moving part to machine, arrives at t={t_part_ready}")
+            debugLog(f"Moving part to machine, arrives at t={t_part_ready}")
         else:
-            print(f"Part already at machine.")
+            debugLog(f"Part already at machine.")
         if tool.pos != machine.pos:
             t_tool_ready = t + tool.pos.dist(machine.pos)
             tool.status = MOVING
             enqueue(t_tool_ready, ToolMoveAction(job, tool, machine.pos, free_after=False))
-            print(f"Moving tool to machine, arrives at t={t_tool_ready}, (prev pos: {tool.pos})")
+            debugLog(f"Moving tool to machine, arrives at t={t_tool_ready}, (prev pos: {tool.pos})")
         else:
-            print(f"Tool already at machine.")
+            debugLog(f"Tool already at machine.")
 
         # Then the operation itself
         t_start = max(t_part_ready, t_tool_ready)
@@ -255,7 +245,7 @@ class Mission10Pt2(MissionBase):
         tool.free_at = t_start + op.dur + tool.pos.dist(STAGING_POS)
         part.free_at = t_start + op.dur
 
-        print(f"Scheduling job start: t={t_start}")
+        debugLog(f"Scheduling job start: t={t_start}")
         enqueue(t_start, ProcessOpAction(op.job, op))
 
     def handleProcessOpAction(self, t: int, action: ProcessOpAction, enqueue):
@@ -265,11 +255,10 @@ class Mission10Pt2(MissionBase):
         tool = self.getTool(op.tool)
         part = self.parts[job.id]
 
-
         # We don't really do anything, this is just here for testing sanity so I
         # can see the time of each hypothetical action in logs.
         next_t = t + op.dur
-        print(f"\nt={t}. processing op {op.claimKey()} for dur={op.dur}. Ends at t={next_t}")
+        debugLog(f"\nt={t}. processing op {op.claimKey()} for dur={op.dur}. Ends at t={next_t}")
 
         part.status = IN_USE
         tool.status = IN_USE
@@ -284,7 +273,7 @@ class Mission10Pt2(MissionBase):
         tool = self.getTool(op.tool)
         part = self.parts[job.id]
 
-        print(f"\nt={t}: op end. op={op.claimKey()}")
+        debugLog(f"\nt={t}: op end. op={op.claimKey()}")
 
         # Update statuses & claims
         machine.status = IDLE
@@ -296,16 +285,12 @@ class Mission10Pt2(MissionBase):
         tool_t = t + tool.pos.dist(STAGING_POS)
         tool.status = MOVING
         tool.free_at = tool_t
-        print(f"Moving tool back to staging, expected at t={tool_t}")
+        debugLog(f"Moving tool back to staging, expected at t={tool_t}")
         enqueue(tool_t, ToolMoveAction(job, tool, STAGING_POS, free_after=True))
 
         # Enqueue next op
         if op.id < len(op.job.ops):
             next_op = op.job.ops[op.id] #ids are 1-indexed so this is OK.
-            next_machine = self.machines[next_op.machine]
-            next_tool = self.getTool(next_op.tool)
-            dist_to_next_machine = machine.pos.dist(next_machine.pos)
-            next_t = t + dist_to_next_machine
 
             # If next machine & tool are free, we can move the part there. 
             # Else it goes back to staging.
@@ -314,39 +299,27 @@ class Mission10Pt2(MissionBase):
                 part_t = t + part.pos.dist(STAGING_POS)
                 part.status = MOVING
                 part.free_at = part_t
-                print(f"Moving part back to staging. Arrives at t={part_t}")
+                debugLog(f"Moving part back to staging. Arrives at t={part_t}")
                 enqueue(part_t, PartMoveAction(job, part, STAGING_POS))
 
-                # we can also start the tool move
-                # tool_t = t + next_tool.pos()
-                # ACTUALLY: this needs to handle tiebreakers correctly, not just assume the next
-                # op gets the tool. A higher rated Job ID might be awaiting it. Tells me we need
-                # to enquque PrepareOp instead maybe to our queue handles ties.
-                # but this might imply other changes.
-
-
             else:
-                print(f"Moving part to next machine. Arrives at t={next_t}")
-                next_tool = self.getTool(next_op.tool)
-                print(f"Next tool: {next_tool}")
-                part.status = MOVING
-                part.free_at = next_t
-                enqueue(next_t, PartMoveAction(job, part, next_machine.pos))
+                # PrepareOpAction will handle moving tool and part to next machine.
+                pass
 
-            print(f"Enqueing next op ({next_op.claimKey()}) for t={next_t}")
-            enqueue(t + dist_to_next_machine, PrepareOpAction(action.job, next_op))
+            debugLog(f"Enqueing next op ({next_op.claimKey()}) for t={t}")
+            enqueue(t, PrepareOpAction(action.job, next_op))
 
         else:
             # Part must return to staging at the end.
             part_t = t + part.pos.dist(STAGING_POS)
             part.status = MOVING
             part.free_at = part_t
-            print(f"Job finished, returning part to staging. Expected at t={part_t}")
+            debugLog(f"Job finished, returning part to staging. Expected at t={part_t}")
             enqueue(part_t, PartMoveAction(job, part, STAGING_POS))
 
     def handleToolMoveAction(self, t: int, action: ToolMoveAction):
         tool = action.tool
-        print(f"\nt={t}: tool move. job={action.job.id}, tool={tool.id}, free_after={action.free_after}")
+        debugLog(f"\nt={t}: tool move. job={action.job.id}, tool={tool.id}, free_after={action.free_after}")
 
         tool.pos = action.pos
         tool.status = IDLE
@@ -356,7 +329,7 @@ class Mission10Pt2(MissionBase):
             tool.free_at = 0
 
     def handlePartMoveAction(self, t: int, action: PartMoveAction):
-        print(f"\nt={t}: part move. job={action.job.id}")
+        debugLog(f"\nt={t}: part move. job={action.job.id}")
         part = action.part
 
         part.pos = action.pos
@@ -370,15 +343,15 @@ class Mission10Pt2(MissionBase):
         claim_key = op.claimKey()
 
         if part.status != IDLE:
-            print(f"Part status is {part.status}, free at t={part.free_at}")
+            debugLog(f"Part status is {part.status}, free at t={part.free_at}")
             return (False, part.free_at)
 
         if machine.claim and machine.claim != claim_key:
-            print(f"Machine in use, claimed by {machine.claim}, free at t={machine.free_at}")
+            debugLog(f"Machine in use, claimed by {machine.claim}, free at t={machine.free_at}")
             return (False, machine.free_at)
         
         if tool.claim and tool.claim != claim_key:
-            print(f"Tool in use, claimed by {tool.claim}, free at t={tool.free_at}")
+            debugLog(f"Tool in use, claimed by {tool.claim}, free at t={tool.free_at}")
             return (False, tool.free_at)
 
         return (True, 0)
